@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { AddingBotsRule, ChatSettingName } from "@prisma/client";
-import { changeLanguage, t } from "i18next";
+import { AddingBotsRule, ChatSettingName, type LanguageCode } from "@prisma/client";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { Ctx, InjectBot, Next, On, Update } from "nestjs-telegraf";
 import { Telegraf } from "telegraf";
 
@@ -64,7 +64,7 @@ export class AddingBotsService {
     }
 
     const dbChat = await this.prismaService.upsertChatWithCache(chat, from);
-    await changeLanguage(dbChat.settings.language);
+    const t = getFixedT<FlatNamespace[]>(dbChat.settings.language);
 
     if (
       this.prismaService.isChatAdmin(dbChat, from.id, senderChat?.id) || // Current user is an admin
@@ -106,9 +106,11 @@ export class AddingBotsService {
 
   /**
    * Gets available adding bots options
+   * @param language Language of the settings menu
    * @returns Adding bots options
    */
-  private getOptions(): { id: AddingBotsRule | null; title: string }[] {
+  private getOptions(language: LanguageCode): { id: AddingBotsRule | null; title: string }[] {
+    const t = getFixedT<FlatNamespace[]>(language);
     return [
       { id: AddingBotsRule.RESTRICT, title: t("addingBots:restricted") },
       { id: AddingBotsRule.BAN, title: t("addingBots:restrictedAndBan") },
@@ -122,12 +124,12 @@ export class AddingBotsService {
    * @param chatId Id of the chat which is edited
    */
   private async renderSettings(ctx: CallbackCtx, chatId: number): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       throw new Error("Chat is not defined to render adding bots settings.");
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -138,10 +140,11 @@ export class AddingBotsService {
     const restrictCbData = buildCbData({ action: AddingBotsAction.SAVE, chatId, value: AddingBotsRule.RESTRICT });
     const chatLink = getChatHtmlLink(chat);
     const sanitizedValue = this.sanitizeValue(chat.settings.addingBots);
-    const value = this.getOptions().find((o) => o.id === sanitizedValue)?.title ?? "";
+    const value = this.getOptions(settings.language).find((o) => o.id === sanitizedValue)?.title ?? "";
     const msg = t("addingBots:set", { CHAT: chatLink, VALUE: value });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.ADDING_BOTS,
       timeZone: settings.timeZone,
     });
@@ -155,7 +158,7 @@ export class AddingBotsService {
             [{ callback_data: restrictCbData, text: t("addingBots:restrict") }],
             [{ callback_data: banCbData, text: t("addingBots:restrictAndBan") }],
             [{ callback_data: allowedCbData, text: t("addingBots:allow") }],
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -169,12 +172,11 @@ export class AddingBotsService {
    * @param value Restrict bots state
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       throw new Error("Chat is not defined to save adding bots settings.");
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -187,7 +189,10 @@ export class AddingBotsService {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.ADDING_BOTS),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, chatId)]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, chatId),
+    ]);
   }
 
   /**

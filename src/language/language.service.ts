@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { ChatSettingName, LanguageCode } from "@prisma/client";
-import { changeLanguage, init, t } from "i18next";
+import { type FlatNamespace, getFixedT, init } from "i18next";
 import { On, Update } from "nestjs-telegraf";
 import type { InlineKeyboardButton } from "telegraf/typings/core/types/typegram";
 
@@ -80,13 +80,13 @@ export class LanguageService implements OnModuleInit {
    * @param shouldAnswerCallback Answer callback query will be sent if true
    */
   private async renderSettings(ctx: CallbackCtx, chatId: number, shouldAnswerCallback?: boolean): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render language settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -97,6 +97,7 @@ export class LanguageService implements OnModuleInit {
     const msg = t("language:select", { CHAT: chatLink, VALUE: value });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.LANGUAGE,
       timeZone: settings.timeZone,
     });
@@ -110,7 +111,7 @@ export class LanguageService implements OnModuleInit {
             ...this.getOptions().map((o): InlineKeyboardButton[] => [
               { callback_data: buildCbData({ action: LanguageAction.SAVE, chatId, value: o.code }), text: o.title },
             ]),
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -124,13 +125,12 @@ export class LanguageService implements OnModuleInit {
    * @param value Language code
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save language settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -143,6 +143,9 @@ export class LanguageService implements OnModuleInit {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.LANGUAGE),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, chatId)]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, chatId),
+    ]);
   }
 }

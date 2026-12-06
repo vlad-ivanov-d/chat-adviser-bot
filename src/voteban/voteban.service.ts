@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
-import { ChatSettingName, type User } from "@prisma/client";
-import { changeLanguage, t, type TOptions } from "i18next";
+import { ChatSettingName, type LanguageCode, type User } from "@prisma/client";
+import { type FlatNamespace, getFixedT, type TOptions } from "i18next";
 import { Command, Ctx, Hears, On, Update } from "nestjs-telegraf";
 import type { User as TelegramUser } from "telegraf/typings/core/types/typegram";
 
@@ -93,7 +93,7 @@ export class VotebanService {
       this.checkIsCandidateAdmin(ctx),
       this.checkIsVotingStarted(ctx),
     ]);
-    await changeLanguage(chat.settings.language);
+    const t = getFixedT<FlatNamespace[]>(chat.settings.language);
 
     // Check if it's a private chat
     if (ctx.message.chat.type === "private") {
@@ -202,9 +202,10 @@ export class VotebanService {
   /**
    * Gets user links as HTML
    * @param users Users
+   * @param language Language of the current chat
    * @returns User links
    */
-  private getUserLinks(users: (User | TelegramUser)[]): string {
+  private getUserLinks(users: (User | TelegramUser)[], language: LanguageCode): string {
     let result = "";
     for (const user of users) {
       const link = getUserHtmlLink(user);
@@ -216,6 +217,7 @@ export class VotebanService {
         result += `, ${link}`;
         continue;
       }
+      const t = getFixedT<FlatNamespace[]>(language);
       return t("voteban:trimmedUsers", { USERS: result });
     }
     return result;
@@ -269,13 +271,13 @@ export class VotebanService {
    */
   private async renderSettings(ctx: CallbackCtx, options: VotebanRenderSettingsOptions): Promise<void> {
     const { chatId, shouldAnswerCallback, value } = options;
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render voteban settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -283,11 +285,12 @@ export class VotebanService {
 
     const chatLink = getChatHtmlLink(chat);
     const { votebanLimit } = chat.settings;
-    const newValue = this.sanitizeValue(typeof value === "undefined" || isNaN(value) ? votebanLimit : value);
+    const newValue = this.sanitizeValue(value === undefined || Number.isNaN(value) ? votebanLimit : value);
     const tip = t("voteban:tip");
     const msg = t("voteban:setLimit", { CHAT: chatLink, TIP: tip, count: newValue });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.VOTEBAN_LIMIT,
       timeZone: settings.timeZone,
     });
@@ -329,7 +332,7 @@ export class VotebanService {
                 text: t("settings:save"),
               },
             ],
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -342,7 +345,7 @@ export class VotebanService {
    * @returns Sanitized value
    */
   private sanitizeValue(value: number | null): number {
-    return value === null || isNaN(value) || value === 1 ? 0 : Math.max(0, Math.min(MAX_INT, value));
+    return value === null || Number.isNaN(value) || value === 1 ? 0 : Math.max(0, Math.min(MAX_INT, value));
   }
 
   /**
@@ -352,13 +355,12 @@ export class VotebanService {
    * @param value Voteban limit value
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: number): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save voteban settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -370,7 +372,10 @@ export class VotebanService {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.VOTEBAN_LIMIT),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, { chatId })]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, { chatId }),
+    ]);
   }
 
   /**
@@ -400,7 +405,7 @@ export class VotebanService {
       }),
     ]);
     const { language, votebanLimit } = chat.settings;
-    await changeLanguage(language);
+    const t = getFixedT<FlatNamespace[]>(language);
 
     const { author, authorSenderChat, banVoters, candidate, candidateMediaGroupId, candidateSenderChat, noBanVoters } =
       voting;
@@ -408,7 +413,7 @@ export class VotebanService {
     const candidateLink = getUserOrChatHtmlLink(candidate, candidateSenderChat);
     const isBan = banVoters.length > noBanVoters.length;
     const voteUsers = (isBan ? banVoters : noBanVoters).map((v) => v.author);
-    const voteUserLinks = this.getUserLinks(voteUsers);
+    const voteUserLinks = this.getUserLinks(voteUsers, language);
     const tOptions: TOptions = { AUTHOR: authorLink, CANDIDATE: candidateLink, USERS: voteUserLinks };
     const questionMsg = t("voteban:question", { ...tOptions, count: votebanLimit ?? 0 });
 
@@ -487,7 +492,7 @@ export class VotebanService {
     // Do not upsert chat if it's not found. It means that bot was removed from the chat.
     const chat = existedChat ? await this.prismaService.upsertChatWithCache(message.chat, from) : undefined;
     const lng = chat?.settings.language ?? this.prismaService.resolveLanguage(from.language_code);
-    await changeLanguage(lng);
+    const t = getFixedT<FlatNamespace[]>(lng);
     if (!chat || !voting) {
       await ctx.answerCbQuery(t("voteban:expired"), { show_alert: true });
       return; // Voting not found. It has been deleted.

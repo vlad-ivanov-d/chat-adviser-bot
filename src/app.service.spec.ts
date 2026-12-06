@@ -30,9 +30,11 @@ describe("AppService", () => {
     expect(quitSpy).toHaveBeenCalledWith();
   });
 
-  it("resets cache store", async () => {
+  it("clears only the bot cache namespace on bootstrap", async () => {
+    const keysSpy = jest.spyOn(cacheManager.store, "keys");
     const resetSpy = jest.spyOn(cacheManager, "reset");
     await service.onApplicationBootstrap();
-    expect(resetSpy).toHaveBeenCalledWith();
+    expect(keysSpy).toHaveBeenCalledWith(`chat-adviser-bot:*`);
+    expect(resetSpy).not.toHaveBeenCalled();
   });
 });

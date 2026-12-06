@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ChatSettingName, Message, PlanType, SummaryRequestType, User } from "@prisma/client";
-import { changeLanguage, t } from "i18next";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { Command, Ctx, On, Update } from "nestjs-telegraf";
 import OpenAI from "openai";
 
@@ -72,7 +72,7 @@ export class SummaryService {
       this.prismaService.upsertChatWithCache(ctx.chat, ctx.message.from),
       this.prismaService.getChatPlan(ctx.chat.id),
     ]);
-    await changeLanguage(chat.settings.language);
+    const t = getFixedT<FlatNamespace[]>(chat.settings.language);
 
     const isAdmin = this.prismaService.isChatAdmin(chat, ctx.message.from.id, ctx.message.sender_chat?.id);
     const params = this.getMessagesParams(ctx.payload);
@@ -240,7 +240,7 @@ export class SummaryService {
    * @param shouldAnswerCallback Answer callback query will be sent if true
    */
   private async renderSettings(ctx: CallbackCtx, chatId: number, shouldAnswerCallback?: boolean): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render language settings");
       return;
     }
@@ -249,7 +249,7 @@ export class SummaryService {
       this.prismaService.getChatPlan(chatId),
       this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from),
     ]);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -265,6 +265,7 @@ export class SummaryService {
     ].join("\n\n- - -\n\n");
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.SUMMARY,
       timeZone: settings.timeZone,
     });
@@ -281,7 +282,7 @@ export class SummaryService {
                   [{ callback_data: disableCbData, text: t("summary:disable") }],
                 ]
               : []),
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -295,13 +296,12 @@ export class SummaryService {
    * @param value Summary state
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save summary settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -316,6 +316,9 @@ export class SummaryService {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.SUMMARY),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, chatId)]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, chatId),
+    ]);
   }
 }

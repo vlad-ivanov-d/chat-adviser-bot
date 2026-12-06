@@ -4,15 +4,15 @@ dotenv.config({ path: ".env.test" });
 jest.mock("cache-manager-redis-yet", () => ({
   redisStore: jest.fn(() => ({
     client: { quit: jest.fn() },
+    keys: jest.fn().mockResolvedValue([]),
     reset: jest.fn(),
   })),
 }));
 
-jest.mock("i18next", () => ({
-  changeLanguage: jest.fn(),
-  init: jest.fn(),
-  t: jest.fn((key: string) => key),
-}));
+jest.mock("i18next", () => {
+  const t = jest.fn((key: string) => key);
+  return { getFixedT: jest.fn(() => t), init: jest.fn(), t };
+});
 
 jest.mock("telegraf", () => ({
   Scenes: { Stage: jest.fn() },

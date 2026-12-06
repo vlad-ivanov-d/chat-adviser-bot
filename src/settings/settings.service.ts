@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { ChatType, PlanType } from "@prisma/client";
+import { ChatType, LanguageCode, PlanType } from "@prisma/client";
 import { formatInTimeZone } from "date-fns-tz";
-import i18next, { changeLanguage, t } from "i18next";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { Command, Ctx, Next, On, Update } from "nestjs-telegraf";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "telegraf/typings/core/types/typegram";
 
@@ -49,7 +49,7 @@ export class SettingsService {
     switch (action) {
       case SettingsAction.CHATS:
       case SettingsAction.REFRESH:
-        await this.renderChats(ctx, skip, true);
+        await this.renderChats(ctx, skip, "acknowledge");
         break;
       case SettingsAction.FEATURES:
         await this.renderFeatures(ctx, chatId, skip);
@@ -68,7 +68,7 @@ export class SettingsService {
   public async myChatsCommand(@Ctx() ctx: CommandCtx): Promise<void> {
     if (ctx.chat.type !== "private") {
       const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.message.from);
-      await changeLanguage(settings.language);
+      const t = getFixedT<FlatNamespace[]>(settings.language);
       const msg = t("common:commandForPrivateChat", { BOT_LINK: `tg:user?id=${ctx.botInfo.id.toString()}` });
       await ctx.reply(msg, { parse_mode: "HTML", reply_parameters: { message_id: ctx.message.message_id } });
       return;
@@ -106,7 +106,7 @@ export class SettingsService {
     const isUserAdmin = this.prismaService.isChatAdmin(chat, message.from.id, message.sender_chat?.id);
 
     if (isUserAdmin && userChat) {
-      await changeLanguage(userChat.settings.language);
+      const t = getFixedT<FlatNamespace[]>(userChat.settings.language);
       await ctx.telegram.sendMessage(userChat.id, t("settings:invitation"));
       await this.renderFeatures(ctx, chat.id);
       this.logger.log("An invitation has been sent to the administrator to complete the settings");
@@ -118,9 +118,11 @@ export class SettingsService {
   /**
    * Gets back to features button
    * @param chatId Chat id
+   * @param language Language of the settings menu
    * @returns Inline button
    */
-  public getBackToFeaturesButton(chatId: number): InlineKeyboardButton[] {
+  public getBackToFeaturesButton(chatId: number, language: LanguageCode): InlineKeyboardButton[] {
+    const t = getFixedT<FlatNamespace[]>(language);
     return [
       {
         callback_data: buildCbData({ action: SettingsAction.FEATURES, chatId }),
@@ -132,8 +134,10 @@ export class SettingsService {
   /**
    * Notifies user about successfully saved changes
    * @param ctx Callback context
+   * @param language Language of the settings menu
    */
-  public async notifyChangesSaved(ctx: CallbackCtx): Promise<void> {
+  public async notifyChangesSaved(ctx: CallbackCtx, language: LanguageCode): Promise<void> {
+    const t = getFixedT<FlatNamespace[]>(language);
     await ctx.answerCbQuery(t("settings:changesSaved"), { show_alert: true });
   }
 
@@ -141,12 +145,16 @@ export class SettingsService {
    * Renders chats
    * @param ctx Callback or message context
    * @param skip Skip count
-   * @param shouldAnswerCallback Answer callback query will be sent if true
+   * @param callbackAnswer How to answer the callback when rendering the chat list
    */
-  public async renderChats(ctx: CallbackCtx | MessageCtx, skip = 0, shouldAnswerCallback?: boolean): Promise<void> {
+  public async renderChats(
+    ctx: CallbackCtx | MessageCtx,
+    skip = 0,
+    callbackAnswer?: "acknowledge" | "forbidden",
+  ): Promise<void> {
     const { from } = typeof ctx.callbackQuery === "undefined" ? ctx.update.message : ctx.callbackQuery;
     const take = skip === 0 ? PAGE_SIZE - 1 : PAGE_SIZE;
-    if (!ctx.chat || isNaN(skip)) {
+    if (!ctx.chat || Number.isNaN(skip)) {
       this.logger.error("Incorrect parameters to render chats");
       return;
     }
@@ -164,7 +172,7 @@ export class SettingsService {
       ]),
       this.prismaService.upsertChatWithCache(ctx.chat, from),
     ]);
-    await changeLanguage(dbChat.settings.language);
+    const t = getFixedT<FlatNamespace[]>(dbChat.settings.language);
 
     if (skip === 0) {
       chats.unshift(dbChat);
@@ -182,7 +190,10 @@ export class SettingsService {
     await (typeof ctx.callbackQuery === "undefined"
       ? ctx.reply(msg, { parse_mode: "HTML", reply_markup: replyMarkup })
       : Promise.all([
-          shouldAnswerCallback && ctx.answerCbQuery(),
+          callbackAnswer &&
+            (callbackAnswer === "forbidden"
+              ? ctx.answerCbQuery(t("settings:forbidden"), { show_alert: true })
+              : ctx.answerCbQuery()),
           // An expected error may happen if the message won't change during edit
           ctx.editMessageText(msg, { parse_mode: "HTML", reply_markup: replyMarkup }).catch(() => undefined),
         ]));
@@ -193,7 +204,7 @@ export class SettingsService {
    * Redirects to chat list with alert if there is no enough permissions.
    * @param ctx Callback or message context
    * @param chatId Chat id
-   * @returns True if validation is successfully passed
+   * @returns Chat if validation passes
    */
   public async resolveChat(ctx: CallbackCtx | MessageCtx, chatId: number): Promise<UpsertedChat | undefined> {
     const { from } = typeof ctx.callbackQuery === "undefined" ? ctx.update.message : ctx.callbackQuery;
@@ -215,7 +226,7 @@ export class SettingsService {
     }
 
     if (ctx.callbackQuery) {
-      await Promise.all([ctx.answerCbQuery(t("settings:forbidden"), { show_alert: true }), this.renderChats(ctx, 0)]);
+      await this.renderChats(ctx, 0, "forbidden");
     }
   }
 
@@ -226,9 +237,10 @@ export class SettingsService {
    * @returns Text with modified information if available
    */
   public withModifiedInfo(text: string, options: WithModifiedOptions): string {
-    const { chat, settingName, timeZone } = options;
+    const { chat, language, settingName, timeZone } = options;
+    const t = getFixedT<FlatNamespace[]>(language);
     const historyItem = chat.settingsHistory.find((h) => h.settingName === settingName);
-    const locale = getDateLocale(i18next.language);
+    const locale = getDateLocale(language);
     return [
       text,
       historyItem
@@ -251,7 +263,7 @@ export class SettingsService {
   private async renderFeatures(ctx: CallbackCtx | MessageCtx, chatId: number, skip = 0): Promise<void> {
     const { callbackQuery: cbQuery, chat, telegram, update } = ctx;
     const { from } = typeof cbQuery === "undefined" ? update.message : cbQuery;
-    if (!chat || isNaN(chatId) || isNaN(skip)) {
+    if (!chat || Number.isNaN(chatId) || Number.isNaN(skip)) {
       this.logger.error("Incorrect parameters to render features");
       return;
     }
@@ -262,7 +274,7 @@ export class SettingsService {
     if (!destDbChat) {
       throw new Error("Target chat is not defined to render features.");
     }
-    await changeLanguage(destDbChat.settings.language);
+    const t = getFixedT<FlatNamespace[]>(destDbChat.settings.language);
     const dbChat = await this.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been removed from the chat.

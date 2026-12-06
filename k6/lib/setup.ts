@@ -9,7 +9,7 @@ process.env.NODE_ENV = "test";
 import { build } from "esbuild";
 
 import { AppModule } from "src/app.module";
-import { store } from "src/utils/redis";
+import { cleanupCache } from "src/utils/redis";
 import { cleanupDb } from "test/lib/database";
 
 import { server } from "./server";
@@ -88,14 +88,13 @@ const setup = async (): Promise<void> => {
   execSync("docker compose -p chat-adviser-bot-test up --remove-orphans --wait -d && npx prisma migrate deploy");
   const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = await moduleFixture.createNestApplication().init();
-  const cache = await store();
 
   // Run tests
   const argFileName = process.argv[2] ? `${path.parse(process.argv[2]).name}.js` : undefined;
   const fileNames = readdirSync("k6/dist").filter((n) => (argFileName ? n === argFileName : true));
   for (const fileName of fileNames) {
     await runTest(fileName);
-    await Promise.all([cache.reset(), cleanupDb()]);
+    await Promise.all([cleanupCache(), cleanupDb()]);
   }
 
   // Stop the env

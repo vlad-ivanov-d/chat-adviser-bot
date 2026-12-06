@@ -8,6 +8,7 @@ import { InjectBot } from "nestjs-telegraf";
 import { Telegraf } from "telegraf";
 
 import { TelegramLanguage } from "./types/telegram-language";
+import { cleanupCache } from "./utils/redis";
 
 @Injectable()
 export class AppService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -26,7 +27,7 @@ export class AppService implements OnApplicationBootstrap, OnApplicationShutdown
    */
   public async onApplicationBootstrap(): Promise<void> {
     // Clear storage before launch to prevent data mismatch errors when updating app version
-    await this.cacheManager.reset();
+    await cleanupCache();
     await this.setMyCommands();
   }
 

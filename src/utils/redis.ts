@@ -1,5 +1,7 @@
 import { type RedisStore, redisStore } from "cache-manager-redis-yet";
 
+export const CACHE_KEY_PREFIX = "chat-adviser-bot";
+
 let cache: RedisStore | undefined;
 
 /**
@@ -10,6 +12,7 @@ export const store = async (): Promise<RedisStore> => {
   cache =
     cache ??
     (await redisStore({
+      keyPrefix: CACHE_KEY_PREFIX,
       password: process.env.REDIS_PASSWORD,
       socket: {
         host: process.env.REDIS_HOST ?? "localhost",
@@ -17,4 +20,15 @@ export const store = async (): Promise<RedisStore> => {
       },
     }));
   return cache;
+};
+
+/**
+ * Removes the bot's cache keys.
+ */
+export const cleanupCache = async (): Promise<void> => {
+  const redisCache = await store();
+  const keys = await redisCache.keys(`${CACHE_KEY_PREFIX}:*`);
+  if (keys.length > 0) {
+    await redisCache.client.unlink(keys);
+  }
 };

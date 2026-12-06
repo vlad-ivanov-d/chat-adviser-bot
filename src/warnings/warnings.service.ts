@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
-import { ChatSettingName } from "@prisma/client";
-import { changeLanguage, t } from "i18next";
+import { ChatSettingName, type LanguageCode } from "@prisma/client";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { Ctx, Hears, On, Update } from "nestjs-telegraf";
 
 import { PrismaService } from "src/prisma/prisma.service";
@@ -76,7 +76,7 @@ export class WarningsService {
         : undefined,
       this.prismaService.upsertChatWithCache(ctx.chat, from),
     ]);
-    await changeLanguage(chat.settings.language);
+    const t = getFixedT<FlatNamespace[]>(chat.settings.language);
 
     // Check if it's a private chat
     if (ctx.message.chat.type === "private") {
@@ -141,7 +141,11 @@ export class WarningsService {
       // An expected error may happen when bot has no enough permissions
       ctx.deleteMessage(messageId).catch(() => false),
       candidateMember?.status !== "kicked" &&
-        this.warn(ctx, { candidate, candidateMessageId: replyToMessage.message_id, candidateSenderChat }),
+        this.warn(
+          ctx,
+          { candidate, candidateMessageId: replyToMessage.message_id, candidateSenderChat },
+          chat.settings.language,
+        ),
     ]);
   }
 
@@ -149,8 +153,9 @@ export class WarningsService {
    * Issues the warning without additional checks (except warn duplication)
    * @param ctx Text message context
    * @param options Options to warn
+   * @param language Language of the current chat
    */
-  private async warn(ctx: TextMessageCtx, options: WarnOptions): Promise<void> {
+  private async warn(ctx: TextMessageCtx, options: WarnOptions, language: LanguageCode): Promise<void> {
     const { candidate, candidateMessageId, candidateSenderChat } = options;
     if (candidateSenderChat) {
       await this.prismaService.upsertSenderChat(candidateSenderChat, ctx.from);
@@ -188,6 +193,7 @@ export class WarningsService {
       return; // Warning issued previously. There is no need to issue the warning again.
     }
 
+    const t = getFixedT<FlatNamespace[]>(language);
     const candidateLink = getUserOrChatHtmlLink(candidate, candidateSenderChat);
     const { message_id: replyMessageId } = await ctx.reply(
       t("warnings:text", { USER: candidateLink, WARNINGS_COUNT: warnings.length, WARNINGS_LIMIT }),
@@ -221,13 +227,13 @@ export class WarningsService {
    * @param shouldAnswerCallback Answer callback query will be sent if true
    */
   private async renderSettings(ctx: CallbackCtx, chatId: number, shouldAnswerCallback?: boolean): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render warnings settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -239,6 +245,7 @@ export class WarningsService {
     const msg = t("warnings:set", { CHAT: chatLink, VALUE: value });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.HAS_WARNINGS,
       timeZone: settings.timeZone,
     });
@@ -256,7 +263,7 @@ export class WarningsService {
               },
             ],
             [{ callback_data: buildCbData({ action: WarningsAction.SAVE, chatId }), text: t("warnings:disable") }],
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -282,13 +289,12 @@ export class WarningsService {
    * @param value Warnings state
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save warnings settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -301,6 +307,9 @@ export class WarningsService {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.HAS_WARNINGS),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, chatId)]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, chatId),
+    ]);
   }
 }

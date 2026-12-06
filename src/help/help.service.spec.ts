@@ -1,7 +1,7 @@
 import { CacheModule } from "@nestjs/cache-manager";
 import { Test } from "@nestjs/testing";
 import { LanguageCode } from "@prisma/client";
-import { changeLanguage, t } from "i18next";
+import { getFixedT, t } from "i18next";
 import { TelegrafModule } from "nestjs-telegraf";
 
 import { privateChat, supergroup } from "fixtures/chats";
@@ -44,7 +44,7 @@ describe("HelpService", () => {
 
     await service.helpCommand(ctx);
 
-    expect(changeLanguage).toHaveBeenCalledWith("EN");
+    expect(getFixedT).toHaveBeenCalledWith(LanguageCode.EN);
     expect(t).toHaveBeenCalledWith(helpTranslationPath, { BOT_LINK: `tg:user?id=${bot.id.toString()}` });
     expect(replySpy).toHaveBeenCalledWith(helpTranslationPath, {
       parse_mode: "HTML",
@@ -60,7 +60,7 @@ describe("HelpService", () => {
 
     await service.startCommand(ctx);
 
-    expect(changeLanguage).toHaveBeenCalledWith("EN");
+    expect(getFixedT).toHaveBeenCalledWith(LanguageCode.EN);
     expect(t).toHaveBeenCalledWith(helpTranslationPath, { BOT_LINK: `tg:user?id=${bot.id.toString()}` });
     expect(replySpy).toHaveBeenCalledWith(helpTranslationPath, { parse_mode: "HTML" });
     expect(renderChatsSpy).toHaveBeenCalledWith(ctx);
@@ -72,6 +72,6 @@ describe("HelpService", () => {
 
     await service.startCommand(ctx);
 
-    expect(changeLanguage).toHaveBeenCalledTimes(0);
+    expect(getFixedT).not.toHaveBeenCalled();
   });
 });

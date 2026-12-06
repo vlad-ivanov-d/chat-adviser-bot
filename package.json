@@ -1,6 +1,6 @@
 {
   "name": "chat-adviser-bot",
-  "version": "1.29.0",
+  "version": "1.29.1",
   "description": "Open source Telegram bot that helps to moderate chats.",
   "author": "Vlad Ivanov",
   "license": "MIT",

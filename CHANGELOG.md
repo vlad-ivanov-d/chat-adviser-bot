@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.29.1 (XXXX-XX-XX)
+
+- Fix: prevent concurrent requests from changing each other's response language
+- Fix: save edited message text for /summary
+- Other: internal improvements
+
 ## 1.29.0 (2025-02-23)
 
 - Improvement: /summary feature

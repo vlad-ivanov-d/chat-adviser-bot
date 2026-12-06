@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ChatSettingName } from "@prisma/client";
 import { format, getTimezoneOffset } from "date-fns-tz";
-import { changeLanguage, t } from "i18next";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { On, Update } from "nestjs-telegraf";
 import type { InlineKeyboardButton } from "telegraf/typings/core/types/typegram";
 
@@ -72,13 +72,13 @@ export class TimeZoneService {
    */
   private async renderSettings(ctx: CallbackCtx, options: TimeZoneRenderSettingsOptions): Promise<void> {
     const { chatId, shouldAnswerCallback, skip } = options;
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render time zone settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -93,6 +93,7 @@ export class TimeZoneService {
     const msg = t("timeZone:select", { CHAT: chatLink, VALUE: value });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.TIME_ZONE,
       timeZone: settings.timeZone,
     });
@@ -115,7 +116,7 @@ export class TimeZoneService {
               count: timeZones.length,
               skip: patchedSkip,
             }),
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -129,13 +130,12 @@ export class TimeZoneService {
    * @param value Time zone state
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save time zone settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -148,6 +148,9 @@ export class TimeZoneService {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.TIME_ZONE),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, { chatId })]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, { chatId }),
+    ]);
   }
 }

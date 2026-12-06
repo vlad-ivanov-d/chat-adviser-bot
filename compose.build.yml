@@ -15,14 +15,16 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL}
       REDIS_HOST: cache
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      REDIS_PORT: ${REDIS_PORT}
+      REDIS_PORT: 6379
       TG_CLIENT_API_HASH: ${TG_CLIENT_API_HASH}
       TG_CLIENT_API_ID: ${TG_CLIENT_API_ID}
       TG_TOKEN: ${TG_TOKEN}
       TG_WEBHOOK_DOMAIN: ${TG_WEBHOOK_DOMAIN}
       TG_WEBHOOK_PATH: ${TG_WEBHOOK_PATH}
-      TG_WEBHOOK_PORT: ${TG_WEBHOOK_PORT}
+      TG_WEBHOOK_PORT: ${TG_WEBHOOK_PORT:-3001}
       TG_WEBHOOK_SECRET_TOKEN: ${TG_WEBHOOK_SECRET_TOKEN}
+    ports:
+      - "127.0.0.1:${TG_WEBHOOK_PORT:-3001}:${TG_WEBHOOK_PORT:-3001}"
     restart: unless-stopped
     volumes:
       - grafanaprovisioning:/etc/grafana/provisioning
@@ -31,7 +33,7 @@ services:
     command: --requirepass ${REDIS_PASSWORD}
     image: redis:7.4.2-alpine
     ports:
-      - ${REDIS_PORT:-6379}:6379
+      - 127.0.0.1:${REDIS_PORT:-6379}:6379
     restart: unless-stopped
     volumes:
       - redisdata:/data
@@ -45,7 +47,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER}"]
     image: postgres:17.4-alpine
     ports:
-      - ${DATABASE_PORT:-5432}:5432
+      - 127.0.0.1:${DATABASE_PORT:-5432}:5432
     restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -58,7 +60,7 @@ services:
       LOKI_PORT: ${LOKI_PORT:-3100}
     image: grafana/grafana:11.5.2
     ports:
-      - ${GRAFANA_PORT:-3000}:3000
+      - 127.0.0.1:${GRAFANA_PORT:-3000}:3000
     restart: unless-stopped
     volumes:
       - grafanadata:/var/lib/grafana
@@ -67,7 +69,7 @@ services:
   loki:
     image: grafana/loki:3.4.2
     ports:
-      - ${LOKI_PORT:-3100}:3100
+      - 127.0.0.1:${LOKI_PORT:-3100}:3100
     restart: unless-stopped
     volumes:
       - lokidata:/loki

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ChannelMessageFilterRule, ChatSettingName } from "@prisma/client";
-import { changeLanguage, t } from "i18next";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { Ctx, Next, On, Update } from "nestjs-telegraf";
 
 import { PrismaService } from "src/prisma/prisma.service";
@@ -83,13 +83,13 @@ export class ChannelMessageFilterService {
    * @param shouldAnswerCallback Answer callback query will be sent if true
    */
   private async renderSettings(ctx: CallbackCtx, chatId: number, shouldAnswerCallback?: boolean): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render channel message filter settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -110,6 +110,7 @@ export class ChannelMessageFilterService {
     const msg = t("channelMessageFilter:set", { CHAT: chatLink, VALUE: value });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.CHANNEL_MESSAGE_FILTER,
       timeZone: settings.timeZone,
     });
@@ -122,7 +123,7 @@ export class ChannelMessageFilterService {
           inline_keyboard: [
             [{ callback_data: filterCbData, text: t("channelMessageFilter:enableFilter") }],
             [{ callback_data: disableCbData, text: t("channelMessageFilter:disableFilter") }],
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -145,13 +146,12 @@ export class ChannelMessageFilterService {
    * @param value Channel message filter state
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save channel message filter settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -172,6 +172,9 @@ export class ChannelMessageFilterService {
       ),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, chatId)]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, chatId),
+    ]);
   }
 }

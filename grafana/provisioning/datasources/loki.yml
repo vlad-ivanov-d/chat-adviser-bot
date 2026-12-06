@@ -4,4 +4,4 @@ datasources:
   - name: Loki
     isDefault: true
     type: loki
-    url: http://loki:${LOKI_PORT}
+    url: http://loki:3100

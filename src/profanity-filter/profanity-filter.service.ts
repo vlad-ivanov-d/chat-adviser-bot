@@ -1,8 +1,8 @@
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { ChatSettingName, ProfanityFilterRule } from "@prisma/client";
+import { ChatSettingName, type LanguageCode, ProfanityFilterRule } from "@prisma/client";
 import { Cache as CacheManager } from "cache-manager";
-import { changeLanguage, t } from "i18next";
+import { type FlatNamespace, getFixedT } from "i18next";
 import { Ctx, Next, On, Update } from "nestjs-telegraf";
 
 import { PrismaService } from "src/prisma/prisma.service";
@@ -144,9 +144,11 @@ export class ProfanityFilterService {
 
   /**
    * Gets available profanity filter options
+   * @param language Language of the settings menu
    * @returns Profanity filter options
    */
-  private getOptions(): { id: ProfanityFilterRule | null; title: string }[] {
+  private getOptions(language: LanguageCode): { id: ProfanityFilterRule | null; title: string }[] {
+    const t = getFixedT<FlatNamespace[]>(language);
     return [
       { id: ProfanityFilterRule.FILTER, title: t("profanityFilter:enabled") },
       { id: null, title: t("profanityFilter:disabled") },
@@ -218,13 +220,13 @@ export class ProfanityFilterService {
    * @param shouldAnswerCallback Answer callback query will be sent if true
    */
   private async renderSettings(ctx: CallbackCtx, chatId: number, shouldAnswerCallback?: boolean): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to render profanity filter settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
+    const t = getFixedT<FlatNamespace[]>(settings.language);
     const chat = await this.settingsService.resolveChat(ctx, chatId);
     if (!chat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -233,10 +235,11 @@ export class ProfanityFilterService {
     const chatLink = getChatHtmlLink(chat);
     const disableCbData = buildCbData({ action: ProfanityFilterAction.SAVE, chatId });
     const filterCbData = buildCbData({ action: ProfanityFilterAction.SAVE, chatId, value: ProfanityFilterRule.FILTER });
-    const value = this.getOptions().find((o) => o.id === chat.settings.profanityFilter)?.title ?? "";
+    const value = this.getOptions(settings.language).find((o) => o.id === chat.settings.profanityFilter)?.title ?? "";
     const msg = t("profanityFilter:set", { CHAT: chatLink, VALUE: value });
     const msgWithModifiedInfo = this.settingsService.withModifiedInfo(msg, {
       chat,
+      language: settings.language,
       settingName: ChatSettingName.PROFANITY_FILTER,
       timeZone: settings.timeZone,
     });
@@ -249,7 +252,7 @@ export class ProfanityFilterService {
           inline_keyboard: [
             [{ callback_data: filterCbData, text: t("profanityFilter:enable") }],
             [{ callback_data: disableCbData, text: t("profanityFilter:disable") }],
-            this.settingsService.getBackToFeaturesButton(chatId),
+            this.settingsService.getBackToFeaturesButton(chatId, settings.language),
           ],
         },
       }),
@@ -272,13 +275,12 @@ export class ProfanityFilterService {
    * @param value Profanity filter state
    */
   private async saveSettings(ctx: CallbackCtx, chatId: number, value: string | null): Promise<void> {
-    if (!ctx.chat || isNaN(chatId)) {
+    if (!ctx.chat || Number.isNaN(chatId)) {
       this.logger.error("Chat is not defined to save profanity filter settings");
       return;
     }
 
     const { settings } = await this.prismaService.upsertChatWithCache(ctx.chat, ctx.callbackQuery.from);
-    await changeLanguage(settings.language);
     const dbChat = await this.settingsService.resolveChat(ctx, chatId);
     if (!dbChat) {
       return; // The user is no longer an administrator, or the bot has been banned from the chat.
@@ -295,6 +297,9 @@ export class ProfanityFilterService {
       this.prismaService.upsertChatSettingsHistory(chatId, ctx.callbackQuery.from.id, ChatSettingName.PROFANITY_FILTER),
     ]);
     await this.prismaService.deleteChatCache(chatId);
-    await Promise.all([this.settingsService.notifyChangesSaved(ctx), this.renderSettings(ctx, chatId)]);
+    await Promise.all([
+      this.settingsService.notifyChangesSaved(ctx, settings.language),
+      this.renderSettings(ctx, chatId),
+    ]);
   }
 }

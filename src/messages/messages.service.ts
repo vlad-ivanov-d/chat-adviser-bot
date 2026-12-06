@@ -66,6 +66,7 @@ export class MessagesService implements OnModuleInit, OnModuleDestroy {
     if (message.sender_chat) {
       await this.prismaService.upsertSenderChat(message.sender_chat, message.from);
     }
+    const text = getMessageText(message) || null;
     // Save the message for summary and voteban features
     await this.prismaService.message.upsert({
       create: {
@@ -76,11 +77,11 @@ export class MessagesService implements OnModuleInit, OnModuleDestroy {
         mediaGroupId,
         messageId: message.message_id,
         messageThreadId: message.message_thread_id,
-        text: getMessageText(message) || null,
+        text,
         type: getMessageType(message),
       },
       select: { id: true },
-      update: { editorId: message.from.id, mediaGroupId },
+      update: { editorId: message.from.id, mediaGroupId, text },
       where: { chatId_messageId: { chatId: message.chat.id, messageId: message.message_id } },
     });
 
