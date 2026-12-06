@@ -8,4 +8,6 @@ In the event of a high-risk vulnerability, we may backport the security fixes to
 
 ## Reporting a Vulnerability
 
-To report a vulnerability, you can reach out to the maintainers at <contact@chat-adviser-bot.com>.
+Please report security vulnerabilities privately using GitHub’s
+[Report a vulnerability](https://github.com/vlad-ivanov-d/chat-adviser-bot/security/advisories/new)
+form.
