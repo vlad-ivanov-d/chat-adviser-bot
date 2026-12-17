@@ -31,9 +31,9 @@ import { WarningsModule } from "./warnings/warnings.module";
         webhook: process.env.TG_WEBHOOK_DOMAIN
           ? {
               domain: process.env.TG_WEBHOOK_DOMAIN,
-              path: process.env.TG_WEBHOOK_PATH,
+              path: process.env.TG_WEBHOOK_PATH === "" ? undefined : process.env.TG_WEBHOOK_PATH,
               port: process.env.TG_WEBHOOK_PORT ? Number(process.env.TG_WEBHOOK_PORT) : undefined,
-              secretToken: process.env.TG_WEBHOOK_SECRET_TOKEN,
+              secretToken: process.env.TG_WEBHOOK_SECRET_TOKEN === "" ? undefined : process.env.TG_WEBHOOK_SECRET_TOKEN,
             }
           : undefined,
       },

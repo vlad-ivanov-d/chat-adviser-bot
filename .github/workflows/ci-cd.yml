@@ -15,7 +15,7 @@ on:
 
 concurrency:
   cancel-in-progress: true
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.environment }}
 
 jobs:
   build:
@@ -70,14 +70,10 @@ jobs:
     timeout-minutes: 15
 
   deploy:
-    environment: ${{ github.event.inputs.environment }}
+    environment: ${{ inputs.environment }}
     needs: [build, test]
     runs-on: ubuntu-latest
     steps:
-      - name: Setup node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22.14.0
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -88,9 +84,6 @@ jobs:
           DATABASE_PORT: ${{ secrets.DATABASE_PORT }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_USER: ${{ secrets.DATABASE_USER }}
-          # Should be in the following format: ssh://[server_username]@[server_ip]:[server_ssh_port]
-          # Example: ssh://root@1.1.1.1:22
-          DOCKER_HOST: ${{ secrets.DOCKER_HOST }}
           GRAFANA_PORT: ${{ secrets.GRAFANA_PORT }}
           LOKI_PORT: ${{ secrets.LOKI_PORT }}
           LOKI_URL: ${{ secrets.LOKI_URL }}
@@ -100,10 +93,10 @@ jobs:
           OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           REDIS_PORT: ${{ secrets.REDIS_PORT }}
-          # Get this variable via command: ssh-keyscan -p [server_ssh_port] [server_ip]
-          # Example: ssh-keyscan -p 22 1.1.1.1
-          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_USER: ${{ secrets.SSH_USER }}
           TG_CLIENT_API_HASH: ${{ secrets.TG_CLIENT_API_HASH }}
           TG_CLIENT_API_ID: ${{ secrets.TG_CLIENT_API_ID }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
@@ -112,10 +105,55 @@ jobs:
           TG_WEBHOOK_PORT: ${{ secrets.TG_WEBHOOK_PORT }}
           TG_WEBHOOK_SECRET_TOKEN: ${{ secrets.TG_WEBHOOK_SECRET_TOKEN }}
         run: |
-          eval $(ssh-agent -s)
+          # Configure SSH
+          eval "$(ssh-agent -s)"
           echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-          npm run start:prod:docker
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+          # Create .env
+          write_env() {
+            printf '%s="' "$1"
+            printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g'
+            printf '"\n'
+          }
+          {
+            write_env DATABASE_PASSWORD "$DATABASE_PASSWORD"
+            write_env DATABASE_PORT "$DATABASE_PORT"
+            write_env DATABASE_URL "$DATABASE_URL"
+            write_env DATABASE_USER "$DATABASE_USER"
+            write_env GRAFANA_PORT "$GRAFANA_PORT"
+            write_env LOKI_PORT "$LOKI_PORT"
+            write_env LOKI_URL "$LOKI_URL"
+            write_env OPENAI_API_KEY "$OPENAI_API_KEY"
+            write_env OPENAI_API_MODEL "$OPENAI_API_MODEL"
+            write_env OPENAI_API_VERSION "$OPENAI_API_VERSION"
+            write_env OPENAI_BASE_URL "$OPENAI_BASE_URL"
+            write_env REDIS_PASSWORD "$REDIS_PASSWORD"
+            write_env REDIS_PORT "$REDIS_PORT"
+            write_env TG_CLIENT_API_HASH "$TG_CLIENT_API_HASH"
+            write_env TG_CLIENT_API_ID "$TG_CLIENT_API_ID"
+            write_env TG_TOKEN "$TG_TOKEN"
+            write_env TG_WEBHOOK_DOMAIN "$TG_WEBHOOK_DOMAIN"
+            write_env TG_WEBHOOK_PATH "$TG_WEBHOOK_PATH"
+            write_env TG_WEBHOOK_PORT "$TG_WEBHOOK_PORT"
+            write_env TG_WEBHOOK_SECRET_TOKEN "$TG_WEBHOOK_SECRET_TOKEN"
+          } > .env
+
+          # Sync app files to remote
+          rsync -avz -e "ssh -p $SSH_PORT" --delete --no-group --no-owner --no-perms --no-times \
+            dist grafana prisma compose.build.yml Dockerfile package-lock.json package.json .env \
+            "$SSH_USER@$SSH_HOST:/opt/chat-adviser-bot/"
+
+          # Connect via SSH and start the app
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" <<'EOF'
+          set -e
+
+          echo "Starting the app..."
+          cd /opt/chat-adviser-bot
+          docker compose -f compose.build.yml up --build --remove-orphans -d
+
+          echo "Cleaning up docker..."
+          docker system prune -a -f
+          EOF
