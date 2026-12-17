@@ -8,7 +8,7 @@ import type { Config } from "jest";
 const shutdownContainers = (): void => {
   // Use container shutdown command for tests
   // eslint-disable-next-line sonarjs/no-os-command-from-path
-  execSync("docker compose -p chat-adviser-bot-test down -v");
+  execSync("docker compose -f compose.build.yml -p chat-adviser-bot-test down -v");
 };
 
 /**

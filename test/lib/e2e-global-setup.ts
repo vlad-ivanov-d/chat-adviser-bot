@@ -14,7 +14,9 @@ export default (): void => {
     return;
   }
   // Use container up command for tests
-  // eslint-disable-next-line sonarjs/no-os-command-from-path
-  execSync("docker compose -p chat-adviser-bot-test up --remove-orphans --wait -d && npx prisma migrate deploy");
+  execSync(
+    // eslint-disable-next-line max-len, sonarjs/no-os-command-from-path
+    "docker compose -f compose.build.yml -p chat-adviser-bot-test up --remove-orphans --wait -d && npx prisma migrate deploy",
+  );
   isEnvRunning = true;
 };

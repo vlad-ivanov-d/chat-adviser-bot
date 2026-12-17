@@ -1,34 +1,6 @@
 name: "chat-adviser-bot"
 
 services:
-  app:
-    build: .
-    depends_on:
-      - cache
-      - db
-    environment:
-      DATABASE_URL: ${DATABASE_URL}
-      LOKI_URL: ${LOKI_URL}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      OPENAI_API_MODEL: ${OPENAI_API_MODEL}
-      OPENAI_API_VERSION: ${OPENAI_API_VERSION}
-      OPENAI_BASE_URL: ${OPENAI_BASE_URL}
-      REDIS_HOST: cache
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-      REDIS_PORT: 6379
-      TG_CLIENT_API_HASH: ${TG_CLIENT_API_HASH}
-      TG_CLIENT_API_ID: ${TG_CLIENT_API_ID}
-      TG_TOKEN: ${TG_TOKEN}
-      TG_WEBHOOK_DOMAIN: ${TG_WEBHOOK_DOMAIN}
-      TG_WEBHOOK_PATH: ${TG_WEBHOOK_PATH}
-      TG_WEBHOOK_PORT: ${TG_WEBHOOK_PORT:-3001}
-      TG_WEBHOOK_SECRET_TOKEN: ${TG_WEBHOOK_SECRET_TOKEN}
-    ports:
-      - "127.0.0.1:${TG_WEBHOOK_PORT:-3001}:${TG_WEBHOOK_PORT:-3001}"
-    restart: unless-stopped
-    volumes:
-      - grafanaprovisioning:/etc/grafana/provisioning
-
   cache:
     command: --requirepass ${REDIS_PASSWORD}
     image: redis:7.4.2-alpine
@@ -43,7 +15,7 @@ services:
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
       POSTGRES_USER: ${DATABASE_USER}
     healthcheck:
-      interval: 15s
+      interval: 5s
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER}"]
     image: postgres:17.4-alpine
     ports:
@@ -54,7 +26,6 @@ services:
 
   grafana:
     depends_on:
-      - app
       - loki
     environment:
       LOKI_PORT: ${LOKI_PORT:-3100}
@@ -63,8 +34,8 @@ services:
       - 127.0.0.1:${GRAFANA_PORT:-3000}:3000
     restart: unless-stopped
     volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
       - grafanadata:/var/lib/grafana
-      - grafanaprovisioning:/etc/grafana/provisioning
 
   loki:
     image: grafana/loki:3.4.2
@@ -76,7 +47,6 @@ services:
 
 volumes:
   grafanadata:
-  grafanaprovisioning:
   lokidata:
   pgdata:
   redisdata:

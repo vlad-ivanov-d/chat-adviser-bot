@@ -56,7 +56,7 @@ const runTest = async (fileName: string): Promise<void> => {
             resolve();
             return;
           }
-          reject(new Error());
+          reject(new Error("Test failed"));
         }),
       );
     }
@@ -84,8 +84,10 @@ const setup = async (): Promise<void> => {
   // Start env
   server.listen({ onUnhandledRequest: "error" });
   // Use container up command for tests
-  // eslint-disable-next-line sonarjs/no-os-command-from-path
-  execSync("docker compose -p chat-adviser-bot-test up --remove-orphans --wait -d && npx prisma migrate deploy");
+  execSync(
+    // eslint-disable-next-line max-len, sonarjs/no-os-command-from-path
+    "docker compose -f compose.build.yml -p chat-adviser-bot-test up --remove-orphans --wait -d && npx prisma migrate deploy",
+  );
   const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = await moduleFixture.createNestApplication().init();
 
@@ -101,7 +103,7 @@ const setup = async (): Promise<void> => {
   await app.close();
   // Use container shutdown command for tests
   // eslint-disable-next-line sonarjs/no-os-command-from-path
-  execSync("docker compose -p chat-adviser-bot-test down -v");
+  execSync("docker compose -f compose.build.yml -p chat-adviser-bot-test down -v");
 
   process.exit();
 };

@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "build": "eslint \"{fixtures,k6,libs,src,test}/**/*.ts\" && nest build",
-    "dev:env:up": "docker compose up --remove-orphans --wait -d && prisma migrate dev",
+    "dev:env:up": "docker compose -f compose.build.yml up --remove-orphans --wait -d && prisma migrate dev",
     "k6": "ts-node k6/lib/setup",
     "lint": "eslint \"{fixtures,k6,libs,src,test}/**/*.ts\" --fix",
     "make:badges": "istanbul-badges-readme --coverageDir=\"./coverage-total\" --silent",
@@ -15,7 +15,7 @@
     "start:debug": "npm run dev:env:up && nest start --debug --watch",
     "start:dev": "npm run dev:env:up && nest start --watch",
     "start:prod": "npx prisma migrate deploy && node dist/main",
-    "start:prod:docker": "docker compose -f compose.build.yml up --build --remove-orphans -d",
+    "start:prod:docker": "docker compose -f compose.yml up --build --remove-orphans -d",
     "test": "jest",
     "test:all": "npm run build && npm run test:cov && npm run test:e2e:cov && npm run k6 && npm run merge:cov && npm run make:badges --exitCode=1 && npm run start:dev",
     "test:cov": "jest --coverage",
