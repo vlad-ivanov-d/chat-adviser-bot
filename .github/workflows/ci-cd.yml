@@ -94,6 +94,9 @@ jobs:
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           REDIS_PORT: ${{ secrets.REDIS_PORT }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
+          # Get this variable via command: ssh-keyscan -p [server_ssh_port] [server_ip]
+          # Example: ssh-keyscan -p 22 1.1.1.1
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_USER: ${{ secrets.SSH_USER }}
@@ -110,7 +113,8 @@ jobs:
           echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add - > /dev/null
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
 
           # Create .env
           write_env() {
@@ -147,7 +151,7 @@ jobs:
             "$SSH_USER@$SSH_HOST:/opt/chat-adviser-bot/"
 
           # Connect via SSH and start the app
-          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" <<'EOF'
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" 'bash -s' <<'EOF'
           set -e
 
           echo "Starting the app..."
