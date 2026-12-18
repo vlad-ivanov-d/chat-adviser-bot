@@ -159,5 +159,5 @@ jobs:
           docker compose up --build --remove-orphans -d
 
           echo "Cleaning up docker..."
-          docker system prune -a -f
+          docker system prune -a -f > /dev/null
           EOF
